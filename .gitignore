@@ -1,3 +1,4 @@
 .env 
 node_modules
 Admin_key.json
+.vercel

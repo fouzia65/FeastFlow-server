@@ -1,10 +1,10 @@
-require('dotenv').config();
 const express = require('express');
+require('dotenv').config();
 const cors = require('cors');
 const app = express()
 const port = process.env.PORT || 3000
 var admin = require("firebase-admin");
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
 
 var serviceAccount = require("./Admin_key.json");
@@ -13,7 +13,11 @@ admin.initializeApp({
   credential: admin.credential.cert(serviceAccount)
 });
 
-app.use(cors())
+app.use(cors({
+  origin: ['http://localhost:5173', 'https://your-frontend.vercel.app'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'PUT'],
+  credentials: true
+}));
 app.use(express.json())
 
 
@@ -52,30 +56,93 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    // Connect the client to the server	(optional starting in v4.7)
-    await client.connect();
-    // Send a ping to confirm a successful connection
-    // await client.db("admin").command({ ping: 1 });
+   
     const dataCollection = client.db('food_db_server').collection('foods')
-    app.post('/addFood', async(req,res)=>{
+    app.post('/addFood', async (req, res) => {
       const foods = req.body
       const addFood = dataCollection.insertOne(foods)
       res.send(addFood)
     })
-    app.get('/allFood', async(req, res)=>{
+    app.get('/allFood', async (req, res) => {
       const cursor = dataCollection.find()
-        const result = await cursor.toArray()
-        res.send(result)
+      const result = await cursor.toArray()
+      res.send(result)
     })
-    
-    app.get('/availableFood', async(req, res)=>{
-      const data = await dataCollection.find({status : 'available'}).toArray()
+    app.get('/details/:id', async (req, res) => {
+      const id = req.params.id
+      const query = { _id: new ObjectId(id) }
+      const result = await dataCollection.findOne(query)
+      res.send(result)
+    })
+   app.patch('/request/:id', verifyToken, async (req, res) => {
+    const id = req.params.id;
+    const query = { _id: new ObjectId(id) };
+    const updateDoc = {
+        $set: {
+            status: 'requested',
+            requestedBy: req.user.email
+        }
+    };
+
+    const result = await dataCollection.updateOne(query, updateDoc);
+    res.send(result);
+});
+   app.patch('/requestRemove/:id', verifyToken, async (req, res) => {
+    const id = req.params.id;
+    const query = { _id: new ObjectId(id) };
+    const updateDoc = {
+        $set: {
+            status: 'Available',
+            requestedBy: req.user.email
+        }
+    };
+
+    const result = await dataCollection.updateOne(query, updateDoc);
+    res.send(result);
+});
+
+    app.get('/availableFood', async (req, res) => {
+      const data = await dataCollection.find({ status: 'available' }).toArray()
       res.send(data)
     })
+    app.get('/featuredFood', async (req, res) => {
+      const data = await dataCollection.find({ status: 'available' }).sort({expiry : -1}).limit(6).toArray()
+      res.send(data)
+    })
+    app.get('/request', async (req, res) => {
+      const data = await dataCollection.find({ status: 'requested' }).toArray()
+      res.send(data)
+    })
+    app.get('/myFood',verifyToken, async (req, res) => {
+      
+      const query = {ownerEmail : req.user.email}
+      const data = await dataCollection.find(query).toArray()
+      res.send(data)
+    })
+
+      app.delete('/myFood/:id', async(req,res)=>{
+      const id = req.params.id
+      const filter = {_id : new ObjectId(id)}
+      const result = await dataCollection.deleteOne(filter)
+      res.send(result)
+    })
+
+      app.put('/update/:id',async(req,res)=>{
+    const id = req.params.id
+    const filter = {_id : new ObjectId(id)}
+    const task = req.body
+       const options = { upsert: true };
+     const document = {
+      $set: {
+        ...task
+      }
+     }
+      const result = await dataCollection.updateOne(filter,document,options)
+      res.send(result)
+  })
     console.log("Pinged your deployment. You successfully connected to MongoDB!");
   } finally {
-    // Ensures that the client will close when you finish/error
-    // await client.close();
+    
   }
 }
 run().catch(console.dir);
@@ -83,12 +150,12 @@ run().catch(console.dir);
 
 
 
-app.get('/',verifyToken  , async(req, res) => {
-    console.log(req.user.email)
-    res.send('Hello ')
+app.get('/', verifyToken, async (req, res) => {
+  console.log(req.user.email)
+  res.send('Hello ')
 })
 
 
 app.listen(port, () => {
-    console.log(`Example app listening on port ${port}`)
+  console.log(`Example app listening on port ${port}`)
 })
